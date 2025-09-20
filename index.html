@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Image Square Processor — Modern UI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --glass: rgba(255,255,255,0.6);
+      --accent: linear-gradient(90deg,#4f46e5 0%, #06b6d4 100%);
+    }
+    html,body{height:100%;}
+    body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans JP', Arial; background: linear-gradient(180deg,#0f172a 0%, #071130 60%); color: #e6eef8; }
+    .glass { background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02)); backdrop-filter: blur(6px); }
+    .loader { border: 4px solid rgba(255,255,255,0.06); border-top: 4px solid rgba(99,102,241,1); border-radius: 50%; width: 44px; height: 44px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .dragging{opacity:0.6; transform:scale(0.96);}    
+    /* custom scrollbar for results */
+    .horizontal-scroll::-webkit-scrollbar{height:10px}
+    .horizontal-scroll::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#60a5fa,#06b6d4);border-radius:999px}
+    #grid-modal .card{animation:pop .18s ease}
+    @keyframes pop{from{transform:translateY(8px) scale(0.98);opacity:0}to{transform:none;opacity:1}}
+    /* small responsive tweaks */
+    @media (min-width:768px){
+      .preview-grid{grid-template-columns:repeat(6,minmax(0,1fr));}
+    }
+  </style>
+</head>
+<body>
+  <div class="min-h-screen flex items-start justify-center py-10 px-4">
+    <div class="w-full max-w-6xl">
+      <!-- Header -->
+      <header class="flex items-center justify-between gap-4 mb-6">
+        <div class="flex items-center gap-4">
+          <div class="rounded-2xl p-3" style="background:var(--accent);box-shadow:0 6px 24px rgba(45,55,72,0.35)">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M16 3v4M8 3v4"/></svg>
+          </div>
+          <div>
+            <h1 class="text-2xl md:text-3xl font-extrabold leading-tight">画像一括正方形加工</h1>
+            <p class="text-sm text-sky-200/70">複数の写真をすばやく正方形に。グリッド合成や細かいトリミングも対応。</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <button id="reset-btn" class="hidden md:inline-flex items-center gap-2 px-4 py-2 rounded-md text-slate-900 bg-slate-100 hover:bg-slate-200 font-semibold">リセット</button>
+          <div class="text-sm text-slate-300">© <span id="year">2025</span></div>
+        </div>
+      </header>
+
+      <!-- Main cards -->
+      <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Left: Input / Mode -->
+        <section class="glass rounded-2xl p-5 lg:col-span-1 shadow-xl">
+          <h2 class="font-semibold text-lg mb-3">ステップ1 — 追加</h2>
+          <p class="text-sm text-slate-300 mb-4">個別編集 or グリッド合成を選択して、画像を追加してください。</p>
+
+          <div class="grid grid-cols-1 gap-3">
+            <label for="image-input" class="cursor-pointer p-4 rounded-lg border border-slate-700/50 hover:border-slate-500 flex items-center gap-3">
+              <div class="w-12 h-12 rounded-lg bg-white/6 flex items-center justify-center">
+                <svg class="w-6 h-6 text-white/90" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14"/></svg>
+              </div>
+              <div>
+                <div class="text-sm font-medium">ファイルを追加 — 個別加工</div>
+                <div class="text-xs text-slate-300">複数選択可（JPG/PNG）</div>
+              </div>
+            </label>
+
+            <button id="grid-select-btn" class="w-full p-4 rounded-lg border border-transparent bg-gradient-to-r from-indigo-600 to-cyan-400 shadow-lg hover:opacity-95 flex items-center gap-3">
+              <div class="w-12 h-12 rounded-lg bg-white/8 flex items-center justify-center">
+                <svg class="w-6 h-6 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25A2.25 2.25 0 018.25 10.5H6A2.25 2.25 0 013.75 8.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25A2.25 2.25 0 0110.5 15.75V18A2.25 2.25 0 018.25 20.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25A2.25 2.25 0 0113.5 8.25V6zM13.5 15.75A2.25 2.25 0 0115.75 13.5H18A2.25 2.25 0 0120.25 15.75V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" /></svg>
+              </div>
+              <div class="text-left">
+                <div class="text-sm font-medium text-white">グリッドで合成</div>
+                <div class="text-xs text-white/80">複数枚を1つの正方形にまとめる</div>
+              </div>
+            </button>
+
+            <input type="file" id="image-input" class="hidden" multiple accept="image/*">
+          </div>
+
+          <div class="mt-4">
+            <div id="preview-container" class="grid grid-cols-3 gap-3 preview-grid"></div>
+          </div>
+        </section>
+
+        <!-- Center: Processing options -->
+        <section class="glass rounded-2xl p-5 lg:col-span-1 shadow-xl">
+          <h2 class="font-semibold text-lg mb-3">ステップ2 — 加工</h2>
+          <p class="text-sm text-slate-300 mb-4">正方形化方法を選んで処理してください。プレビュー後に個別編集できます。</p>
+
+          <div id="controls" class="flex flex-col gap-3">
+            <button data-mode="fitHeight" class="process-btn w-full py-3 px-4 rounded-lg bg-slate-700 hover:bg-slate-650 font-semibold">縦に合わせる</button>
+            <button data-mode="fitWidth" class="process-btn w-full py-3 px-4 rounded-lg bg-slate-700 hover:bg-slate-650 font-semibold">横に合わせる</button>
+            <button data-mode="addPadding" class="process-btn w-full py-3 px-4 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-500 text-white font-semibold">余白を追加（再編集可）</button>
+          </div>
+
+          <div class="mt-6 text-xs text-slate-300">※ 余白を追加した画像はタップでトリミングや拡大縮小ができます。</div>
+        </section>
+
+        <!-- Right: Results / Editor quick actions -->
+        <section class="glass rounded-2xl p-5 lg:col-span-1 shadow-xl flex flex-col gap-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-lg">ステップ3 — 結果</h2>
+            <div class="text-sm text-slate-300" id="result-count">0 枚</div>
+          </div>
+
+          <div id="step3" class="flex-1 flex flex-col">
+            <div id="loading" class="hidden flex flex-col items-center justify-center py-8"><div class="loader"></div><p class="mt-3 text-slate-300 text-sm">画像を処理中です...</p></div>
+
+            <div id="results-container" class="flex gap-3 overflow-x-auto horizontal-scroll p-3 rounded-md bg-slate-900/30"></div>
+
+            <div id="save-section" class="mt-4 hidden">
+              <button id="save-all-btn" class="w-full py-3 rounded-lg bg-emerald-400 text-slate-900 font-bold shadow-md">一括で保存・共有</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Editor view (full width modal-like) -->
+      <div id="editor-view" class="hidden fixed inset-0 z-40 flex items-center justify-center p-6">
+        <div class="w-full max-w-3xl glass rounded-3xl p-6 shadow-2xl">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="editor-title" class="text-lg font-semibold text-slate-100">写真の調整</h3>
+            <div class="flex items-center gap-3">
+              <div id="editor-progress" class="text-sm text-slate-300"></div>
+              <button id="finish-editing-btn" class="px-4 py-2 rounded-md bg-emerald-400 text-slate-900 font-semibold">適用して閉じる</button>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 rounded-xl p-4">
+            <div class="bg-slate-800 rounded-lg p-4 flex items-center justify-center">
+              <canvas id="editor-canvas" style="touch-action:none;cursor:grab;width:100%;height:auto;max-width:640px"></canvas>
+            </div>
+
+            <div class="mt-4 grid grid-cols-3 gap-3 items-center">
+              <div class="flex gap-2">
+                <button id="undo-btn" class="p-2 bg-slate-700 rounded-md">元に戻す</button>
+                <button id="delete-layer-btn" class="p-2 bg-red-600 text-white rounded-md hidden">レイヤー削除</button>
+              </div>
+              <div class="flex items-center justify-center gap-2">
+                <button id="zoom-out-btn" class="p-2 bg-slate-700 rounded-md">-</button>
+                <span class="text-sm text-slate-300">拡大縮小</span>
+                <button id="zoom-in-btn" class="p-2 bg-slate-700 rounded-md">+</button>
+              </div>
+              <div class="flex justify-end">
+                <button id="add-image-btn" class="p-2 bg-slate-700 rounded-md">画像を追加</button>
+                <input type="file" id="add-image-input" class="hidden" accept="image/*">
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Grid Modal -->
+      <div id="grid-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(2,6,23,0.6)">
+        <div class="card w-full max-w-xl glass rounded-2xl p-6">
+          <h3 class="text-lg font-semibold mb-2">グリッドレイアウトを選択</h3>
+          <div id="grid-options-container" class="grid grid-cols-2 gap-3 mt-3"></div>
+
+          <hr class="my-4">
+          <div class="flex gap-2">
+            <input id="grid-cols-input" type="number" placeholder="横 (列)" min="1" max="10" class="w-1/2 p-2 rounded-md bg-slate-900/50">
+            <input id="grid-rows-input" type="number" placeholder="縦 (行)" min="1" max="10" class="w-1/2 p-2 rounded-md bg-slate-900/50">
+          </div>
+          <div class="flex gap-2 mt-4">
+            <button id="create-custom-grid-btn" class="flex-1 py-2 rounded-lg bg-emerald-400 font-semibold text-slate-900">カスタム作成</button>
+            <button id="close-modal-btn" class="flex-1 py-2 rounded-lg bg-slate-700">キャンセル</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alert Modal -->
+      <div id="alert-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(2,6,23,0.6)">
+        <div class="bg-slate-900/80 p-4 rounded-xl text-center">
+          <p id="alert-message" class="text-sm text-slate-200"></p>
+          <div class="mt-4">
+            <button id="alert-ok-btn" class="px-4 py-2 rounded-md bg-indigo-600 font-semibold">OK</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // keep ID compatibility with the original script
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    // populate grid options (same dataset as original UI)
+    const gridOptions = [
+      {label:'2枚 (横)', grid:'2x1', count:2},
+      {label:'2枚 (縦)', grid:'1x2', count:2},
+      {label:'3枚 (横)', grid:'3x1', count:3},
+      {label:'3枚 (縦)', grid:'1x3', count:3},
+      {label:'4枚 (2x2)', grid:'2x2', count:4},
+      {label:'6枚 (3x2)', grid:'3x2', count:6}
+    ];
+    const gridOptionsContainer = document.getElementById('grid-options-container');
+    gridOptions.forEach(g=>{
+      const b=document.createElement('button');
+      b.className='grid-option-btn py-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-semibold';
+      b.dataset.grid=g.grid; b.dataset.count=g.count; b.textContent=g.label;
+      gridOptionsContainer.appendChild(b);
+    });
+
+    // re-attach original script logic by importing it inline
+    // NOTE: For clarity we include the original app logic below unchanged in terms of IDs and functions.
+  </script>
+
+  <!-- Original script (kept intact) -->
+  <script>
+    // --- DOM要素 ---
+    const imageInput = document.getElementById('image-input');
+    const previewContainer = document.getElementById('preview-container');
+    const resultsContainer = document.getElementById('results-container');
+    const controls = document.getElementById('controls');
+    const loading = document.getElementById('loading');
+    const resetBtn = document.getElementById('reset-btn');
+    const saveInstructions = document.getElementById('save-instructions') || document.createElement('div');
+    const saveSection = document.getElementById('save-section') || document.createElement('div');
+    const saveAllBtn = document.getElementById('save-all-btn');
+    const mainContent = document.querySelector('main');
+    const editorView = document.getElementById('editor-view');
+    const editorCanvas = document.getElementById('editor-canvas');
+    const editorTitle = document.getElementById('editor-title');
+    const editorProgress = document.getElementById('editor-progress');
+    const zoomInBtn = document.getElementById('zoom-in-btn');
+    const zoomOutBtn = document.getElementById('zoom-out-btn');
+    const undoBtn = document.getElementById('undo-btn');
+    const addImageBtn = document.getElementById('add-image-btn');
+    const addImageInput = document.getElementById('add-image-input');
+    const finishEditingBtn = document.getElementById('finish-editing-btn');
+    const deleteLayerBtn = document.getElementById('delete-layer-btn');
+    const step1 = document.getElementById('step1') || null;
+    const step2 = document.getElementById('step2') || null;
+    const step3 = document.getElementById('step3');
+    const gridSelectBtn = document.getElementById('grid-select-btn');
+    const gridModal = document.getElementById('grid-modal');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+    const gridOptionsContainer2 = document.getElementById('grid-options-container');
+    const gridColsInput = document.getElementById('grid-cols-input');
+    const gridRowsInput = document.getElementById('grid-rows-input');
+    const createCustomGridBtn = document.getElementById('create-custom-grid-btn');
+    const alertModal = document.getElementById('alert-modal');
+    const alertMessage = document.getElementById('alert-message');
+    const alertOkBtn = document.getElementById('alert-ok-btn');
+
+    document.getElementById('year').textContent = `${new Date().getFullYear()}`;
+
+    // --- 状態管理変数 ---
+    let filesForProcessing = [];
+    let processedImages = [];
+    let imageLayers = [];
+    let currentEditIndex = 0;
+    const editorCtx = editorCanvas.getContext ? editorCanvas.getContext('2d') : null;
+    let activeLayer = null;
+    let isDragging = false;
+    let startDrag = { x: 0, y: 0 };
+    let showGrid = false;
+    let gridTimeout = null;
+    let initialLayersState = null;
+    let initialPinchDistance = 0;
+    let pinchStartScale = 1;
+    let selectedGrid = null;
+    let draggedIndex = -1;
+
+    // --- イベントリスナー ---
+    imageInput.addEventListener('change', handleFileSelect);
+    controls && controls.addEventListener('click', handleProcessRequest);
+    resetBtn && resetBtn.addEventListener('click', () => resetApp(true));
+    saveAllBtn && saveAllBtn.addEventListener('click', saveAllImages);
+    finishEditingBtn && finishEditingBtn.addEventListener('click', applyEditAndClose);
+    undoBtn && undoBtn.addEventListener('click', undoChanges);
+    addImageBtn && addImageBtn.addEventListener('click', () => addImageInput.click());
+    addImageInput && addImageInput.addEventListener('change', handleAddImage);
+    deleteLayerBtn && deleteLayerBtn.addEventListener('click', handleDeleteLayer);
+    gridSelectBtn && gridSelectBtn.addEventListener('click', () => gridModal.classList.remove('hidden'));
+    closeModalBtn && closeModalBtn.addEventListener('click', () => gridModal.classList.add('hidden'));
+    gridOptionsContainer2 && gridOptionsContainer2.addEventListener('click', handleGridOptionSelect);
+    createCustomGridBtn && createCustomGridBtn.addEventListener('click', handleCustomGridCreate);
+    alertOkBtn && alertOkBtn.addEventListener('click', () => alertModal.classList.add('hidden'));
+
+    // --- ドラッグ＆ドロップイベント ---
+    resultsContainer && resultsContainer.addEventListener('dragover', e => {
+        e.preventDefault();
+        const draggingElement = document.querySelector('.dragging');
+        if (!draggingElement) return;
+        const afterElement = getDragAfterElement(resultsContainer, e.clientX);
+        if (afterElement == null) {
+            resultsContainer.appendChild(draggingElement);
+        } else {
+            resultsContainer.insertBefore(draggingElement, afterElement);
+        }
+    });
+
+    resultsContainer && resultsContainer.addEventListener('drop', e => {
+        e.preventDefault();
+        const draggingElement = document.querySelector('.dragging');
+        if (!draggingElement) return;
+
+        const newIndex = Array.from(resultsContainer.children).indexOf(draggingElement);
+        
+        if (draggedIndex !== newIndex) {
+            const [movedImage] = processedImages.splice(draggedIndex, 1);
+            processedImages.splice(newIndex, 0, movedImage);
+
+            const [movedLayer] = imageLayers.splice(draggedIndex, 1);
+            imageLayers.splice(newIndex, 0, movedLayer);
+            
+            displayResults();
+        }
+    });
+
+    function getDragAfterElement(container, x) {
+        const draggableElements = [...container.querySelectorAll('.draggable:not(.dragging)')];
+        return draggableElements.reduce((closest, child) => {
+            const box = child.getBoundingClientRect();
+            const offset = x - box.left - box.width / 2;
+            if (offset < 0 && offset > closest.offset) {
+                return { offset: offset, element: child };
+            } else {
+                return closest;
+            }
+        }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
+
+
+    // --- カスタムアラート ---
+    function showAlert(message) {
+        alertMessage.textContent = message;
+        alertModal.classList.remove('hidden');
+    }
+
+    // --- メイン関数 ---
+    function handleGridOptionSelect(event) {
+        const button = event.target.closest('.grid-option-btn');
+        if (!button) return;
+        selectedGrid = {
+            layout: button.dataset.grid,
+            count: parseInt(button.dataset.count, 10),
+        };
+        gridModal.classList.add('hidden');
+        showAlert(`${selectedGrid.count}枚の画像を選択してください。`);
+        imageInput.click();
+    }
+
+    function handleCustomGridCreate() {
+        const cols = parseInt(gridColsInput.value, 10);
+        const rows = parseInt(gridRowsInput.value, 10);
+
+        if (isNaN(cols) || isNaN(rows) || cols < 1 || rows < 1 || cols > 10 || rows > 10) {
+            showAlert("横・縦には1から10までの有効な数字を入力してください。");
+            return;
+        }
+        const count = cols * rows;
+        selectedGrid = { layout: `${cols}x${rows}`, count };
+        gridModal.classList.add('hidden');
+        showAlert(`${count}枚の画像を選択してください。`);
+        imageInput.click();
+    }
+
+    function handleFileSelect(event) {
+        const newFiles = Array.from(event.target.files);
+        if (newFiles.length === 0) {
+             selectedGrid = null;
+             return;
+        }
+        
+        if (selectedGrid) {
+            if (newFiles.length !== selectedGrid.count) {
+                showAlert(`グリッドには${selectedGrid.count}枚の画像が必要です。`);
+                selectedGrid = null;
+            } else {
+                processAndAppendGrid(newFiles);
+            }
+        } else { // Individual processing
+            filesForProcessing = newFiles;
+            displayPreviewsAndOptions();
+        }
+        imageInput.value = '';
+    }
+    
+    function displayPreviewsAndOptions() {
+        if (filesForProcessing.length === 0) return;
+        
+        step3 && step3.classList.add('hidden');
+        previewContainer.innerHTML = ''; 
+        
+        filesForProcessing.forEach(file => {
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = document.createElement('img');
+                img.src = e.target.result;
+                img.className = 'w-full h-24 object-cover rounded-md shadow-inner';
+                previewContainer.appendChild(img);
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function handleProcessRequest(event) {
+        const button = event.target.closest('.process-btn');
+        if (!button) return;
+        const mode = button.dataset.mode;
+        processAndAppendIndividual(filesForProcessing, mode);
+    }
+
+    function resetApp(fullReset) {
+        if (fullReset) {
+            filesForProcessing = [];
+            processedImages = [];
+            imageLayers = [];
+            imageInput.value = '';
+            selectedGrid = null;
+        }
+        currentEditIndex = 0;
+        previewContainer.innerHTML = '';
+        resultsContainer.innerHTML = '';
+        step3 && step3.classList.add('hidden');
+        editorView.classList.add('hidden');
+        deleteLayerBtn && deleteLayerBtn.classList.add('hidden');
+        document.getElementById('result-count').textContent = `${processedImages.length} 枚`;
+    }
+
+    async function saveAllImages() {
+        if (processedImages.length === 0) return;
+        if (!navigator.share) {
+            showAlert("お使いのブラウザは共有機能に対応していません。");
+            return;
+        }
+        saveAllBtn.classList.add('btn-disabled');
+        saveAllBtn.textContent = '準備中...';
+        try {
+            const filesToShare = await Promise.all(processedImages.map(async result => {
+                const res = await fetch(result.dataUrl);
+                const blob = await res.blob();
+                return new File([blob], result.name, { type: blob.type });
+            }));
+            if (navigator.canShare && navigator.canShare({ files: filesToShare })) {
+                await navigator.share({ files: filesToShare });
+            } else {
+                 showAlert("ファイルの共有に失敗しました。");
+            }
+        } catch (error) {
+            console.log('共有がキャンセルされたか、エラーが発生しました:', error);
+        } finally {
+            saveAllBtn.classList.remove('btn-disabled');
+            saveAllBtn.textContent = '画像を保存';
+        }
+    }
+    
+    async function processAndAppendIndividual(files, mode) {
+        step3 && step3.classList.remove('hidden');
+        loading && loading.classList.remove('hidden');
+        saveSection && saveSection.classList.add('hidden');
+
+        const currentTotalCount = processedImages.length;
+
+        const promises = files.map((file, index) =>
+            createImageData(file, mode, currentTotalCount + index, null, true)
+        );
+        const newProcessedImages = await Promise.all(promises);
+
+        processedImages = processedImages.concat(newProcessedImages.filter(x=>x));
+        loading && loading.classList.add('hidden');
+        displayResults();
+    }
+
+    async function processAndAppendGrid(files) {
+        step3 && step3.classList.remove('hidden');
+        loading && loading.classList.remove('hidden');
+        saveSection && saveSection.classList.add('hidden');
+
+        const compositeImage = await createCompositeImage(files, selectedGrid.layout);
+        processedImages.push(compositeImage);
+        selectedGrid = null;
+
+        loading && loading.classList.add('hidden');
+        displayResults();
+    }
+
+    function createCompositeImage(files, layout) {
+        return new Promise(async (resolve, reject) => {
+            const [cols, rows] = layout.split('x').map(Number);
+            const images = await Promise.all(files.map(fileToImage));
+            
+            const canvasSize = 2000;
+            const canvas = document.createElement('canvas');
+            canvas.width = canvasSize;
+            canvas.height = canvasSize;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+            const margin = canvasSize * 0.01;
+
+            const totalGridWidth = canvasSize - margin * (cols + 1);
+            const totalGridHeight = canvasSize - margin * (rows + 1);
+            
+            const cellWidth = totalGridWidth / cols;
+            const cellHeight = totalGridHeight / rows;
+
+            images.forEach((img, i) => {
+                const row = Math.floor(i / cols);
+                const col = i % cols;
+
+                const cellDx = margin + col * (cellWidth + margin);
+                const cellDy = margin + row * (cellHeight + margin);
+
+                const imgAspectRatio = img.width / img.height;
+                const cellAspectRatio = cellWidth / cellHeight;
+                let dw, dh;
+
+                if (imgAspectRatio > cellAspectRatio) {
+                    dw = cellWidth;
+                    dh = dw / imgAspectRatio;
+                } else {
+                    dh = cellHeight;
+                    dw = dh * imgAspectRatio;
+                }
+
+                const dx = cellDx + (cellWidth - dw) / 2;
+                const dy = cellDy + (cellHeight - dh) / 2;
+
+                ctx.drawImage(img, 0, 0, img.width, img.height, dx, dy, dw, dh);
+            });
+            
+            resolve({
+                dataUrl: canvas.toDataURL('image/jpeg', 0.9),
+                name: `grid_composite.jpg`,
+                isGrid: true
+            });
+        });
+    }
+
+    function fileToImage(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = e.target.result;
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function displayResults() {
+        loading && loading.classList.add('hidden');
+        resultsContainer.innerHTML = '';
+        
+        const hasEditableContent = processedImages.some(p => !p.isGrid);
+
+        processedImages.forEach((result, index) => {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex-shrink-0 w-44 h-44 rounded-md overflow-hidden relative cursor-grab';
+
+            const img = document.createElement('img');
+            img.src = result.dataUrl;
+            img.dataset.index = index;
+            img.draggable = true;
+            img.className = 'w-full h-full object-cover';
+
+            img.addEventListener('dragstart', () => {
+                draggedIndex = parseInt(img.dataset.index, 10);
+                img.classList.add('dragging');
+            });
+            img.addEventListener('dragend', () => {
+                img.classList.remove('dragging');
+            });
+
+            if (!result.isGrid) {
+                img.classList.add('cursor-pointer');
+                img.addEventListener('click', () => openEditorForImage(index));
+            }
+
+            wrapper.appendChild(img);
+            resultsContainer.appendChild(wrapper);
+        });
+
+        document.getElementById('result-count').textContent = `${processedImages.length} 枚`;
+
+        if (processedImages.length > 0) {
+            saveSection && saveSection.classList.remove('hidden');
+            saveAllBtn && (saveAllBtn.textContent = processedImages.length > 1 ? '一括で写真に保存' : '画像を保存');
+        }
+    }
+
+    // --- 個別編集フロー ---
+    function openEditorForImage(index) {
+        document.body.classList.add('overflow-hidden');
+        editorView.classList.remove('hidden');
+        loadEditorImage(index);
+    }
+
+    function loadEditorImage(index) {
+        currentEditIndex = index;
+        editorTitle.textContent = '写真の調整';
+        editorProgress.textContent = `画像 ${index + 1} / ${processedImages.length}`;
+        
+        setupEditorCanvas();
+
+        if (imageLayers[index] && imageLayers[index][0].needsInitialLayout) {
+            rearrangeLayers();
+            delete imageLayers[index][0].needsInitialLayout;
+        }
+        
+        initialLayersState = JSON.parse(JSON.stringify((imageLayers[index]||[]).map(layer => ({...layer, img: null}))));
+        
+        drawEditorCanvas();
+    }
+    
+    async function applyEditAndClose() {
+        finishEditingBtn.disabled = true;
+        finishEditingBtn.textContent = '適用中...';
+
+        const index = currentEditIndex;
+        const layers = imageLayers[index];
+        if (!layers || layers.length === 0) {
+             showAlert("編集する画像がありません。");
+             editorView.classList.add('hidden');
+             document.body.classList.remove('overflow-hidden');
+             finishEditingBtn.disabled = false;
+             finishEditingBtn.textContent = 'この画像の調整を完了';
+             processedImages.splice(index, 1);
+             displayResults();
+             return;
+        }
+        const updatedImage = await createImageData(null, 'addPadding', index, layers, false);
+        processedImages[index] = updatedImage;
+
+        // update shown image
+        displayResults();
+
+        editorView.classList.add('hidden');
+        document.body.classList.remove('overflow-hidden');
+        finishEditingBtn.disabled = false;
+        finishEditingBtn.textContent = 'この画像の調整を完了';
+        deleteLayerBtn && deleteLayerBtn.classList.add('hidden');
+    }
+    
+    function undoChanges() {
+        if (!initialLayersState) return;
+        const currentLayers = imageLayers[currentEditIndex];
+        const restoredLayers = initialLayersState.map((initialLayer, i) => ({
+            ...currentLayers[i],
+            x: initialLayer.x,
+            y: initialLayer.y,
+            scale: initialLayer.scale,
+        }));
+        imageLayers[currentEditIndex] = restoredLayers;
+        drawEditorCanvas();
+    }
+
+    function handleAddImage(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        fileToImage(file).then(newImg => {
+            const newLayer = {
+                img: newImg,
+                x: 0, y: 0, scale: 1,
+                isBackground: false
+            };
+            imageLayers[currentEditIndex] = imageLayers[currentEditIndex]||[];
+            imageLayers[currentEditIndex].push(newLayer);
+            rearrangeLayers();
+            drawEditorCanvas();
+        });
+        addImageInput.value = '';
+    }
+
+    function handleDeleteLayer() {
+        if (!activeLayer) return;
+        const layers = imageLayers[currentEditIndex];
+        const indexToRemove = layers.findIndex(layer => layer === activeLayer);
+        
+        if (indexToRemove > -1) {
+            layers.splice(indexToRemove, 1);
+            activeLayer = null;
+            deleteLayerBtn.classList.add('hidden');
+            if (layers.length > 0) {
+                rearrangeLayers();
+            }
+            drawEditorCanvas();
+        }
+    }
+
+    function rearrangeLayers() {
+        const layers = imageLayers[currentEditIndex];
+        if (!layers || layers.length === 0) return;
+        const canvasSize = editorCanvas.width;
+        const numImages = layers.length;
+
+        if (numImages === 1) {
+            const layer = layers[0];
+            const img = layer.img;
+            const scale = Math.min(canvasSize / img.width, canvasSize / img.height) * 0.862;
+            layer.scale = scale;
+            layer.x = (canvasSize - img.width * scale) / 2;
+            layer.y = (canvasSize - img.height * scale) / 2;
+        } else if (numImages === 2) {
+            const [layer1, layer2] = layers;
+            const [img1, img2] = [layer1.img, layer2.img];
+            const halfWidth = canvasSize / 2;
+            
+            layer1.scale = halfWidth / img1.width;
+            const h1 = img1.height * layer1.scale;
+            layer1.x = 0;
+            layer1.y = (canvasSize - h1) / 2;
+
+            layer2.scale = halfWidth / img2.width;
+            const h2 = img2.height * layer2.scale;
+            layer2.x = halfWidth;
+            layer2.y = (canvasSize - h2) / 2;
+        } else {
+            const lastLayer = layers[numImages - 1];
+            const img = lastLayer.img;
+            const scale = Math.min(canvasSize / img.width, canvasSize / img.height) * 0.4;
+            lastLayer.scale = scale;
+            lastLayer.x = (canvasSize - img.width * scale) / 2;
+            lastLayer.y = (canvasSize - img.height * scale) / 2;
+        }
+    }
+
+    // --- エディタ描画 & 操作 ---
+    function setupEditorCanvas() {
+        const container = editorView.querySelector('.bg-slate-800') || editorView.querySelector('.bg-slate-900');
+        const containerWidth = Math.min((container ? container.clientWidth : 640) - 32, 640);
+        editorCanvas.width = containerWidth;
+        editorCanvas.height = containerWidth;
+    }
+
+    function drawEditorCanvas() {
+        if (!editorCtx) return;
+        editorCtx.clearRect(0,0,editorCanvas.width,editorCanvas.height);
+        editorCtx.fillStyle = 'white';
+        editorCtx.fillRect(0, 0, editorCanvas.width, editorCanvas.height);
+        
+        if (imageLayers[currentEditIndex]) {
+            imageLayers[currentEditIndex].forEach(layer => {
+                if (layer.img) {
+                    editorCtx.drawImage(layer.img, layer.x, layer.y, layer.img.width * layer.scale, layer.img.height * layer.scale);
+                }
+            });
+        }
+        
+        if (showGrid) {
+            drawGrid();
+        }
+    }
+    
+    function drawGrid() {
+        editorCtx.strokeStyle = 'rgba(128, 128, 128, 0.5)';
+        editorCtx.lineWidth = 1;
+        const divisions = 8;
+        const stepW = editorCanvas.width / divisions;
+        const stepH = editorCanvas.height / divisions;
+
+        editorCtx.beginPath();
+        for (let i = 1; i < divisions; i++) {
+            editorCtx.moveTo(stepW * i, 0);
+            editorCtx.lineTo(stepW * i, editorCanvas.height);
+            editorCtx.moveTo(0, stepH * i);
+            editorCtx.lineTo(editorCanvas.width, stepH * i);
+        }
+        editorCtx.stroke();
+    }
+
+    function changeZoom(factor, zoomCenterX = editorCanvas.width / 2, zoomCenterY = editorCanvas.height / 2) {
+        if (!activeLayer) return;
+        const transform = activeLayer;
+        const pointX = (zoomCenterX - transform.x) / transform.scale;
+        const pointY = (zoomCenterY - transform.y) / transform.scale;
+        transform.scale *= factor;
+        transform.x = zoomCenterX - pointX * transform.scale;
+        transform.y = zoomCenterY - pointY * transform.scale;
+        showGrid = true;
+        if (gridTimeout) clearTimeout(gridTimeout);
+        drawEditorCanvas();
+        gridTimeout = setTimeout(() => {
+            showGrid = false;
+            drawEditorCanvas();
+        }, 500);
+    }
+
+    zoomInBtn && zoomInBtn.addEventListener('click', () => changeZoom(1.1));
+    zoomOutBtn && zoomOutBtn.addEventListener('click', () => changeZoom(0.9));
+    editorCanvas && editorCanvas.addEventListener('wheel', e => { 
+        e.preventDefault();
+        if (!activeLayer) return;
+        const rect = editorCanvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+        changeZoom(e.deltaY > 0 ? 0.95 : 1.05, mouseX, mouseY);
+    });
+    
+    editorCanvas && editorCanvas.addEventListener('touchstart', handleTouchStart);
+    editorCanvas && editorCanvas.addEventListener('touchmove', handleTouchMove);
+    editorCanvas && editorCanvas.addEventListener('touchend', handleTouchEnd);
+    editorCanvas && editorCanvas.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('mousemove', handleMouseMove);
+
+    function hitTest(x, y, layer) {
+        return x >= layer.x && x <= layer.x + layer.img.width * layer.scale &&
+               y >= layer.y && y <= layer.y + layer.img.height * layer.scale;
+    }
+
+    function handleMouseDown(e) {
+        const rect = editorCanvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+        
+        activeLayer = [...(imageLayers[currentEditIndex] || [])].reverse().find(layer => hitTest(mouseX, mouseY, layer)) || null;
+
+        if (activeLayer) {
+            isDragging = true;
+            startDrag = { x: e.clientX, y: e.clientY };
+            showGrid = true;
+            drawEditorCanvas();
+            deleteLayerBtn && deleteLayerBtn.classList.remove('hidden');
+        } else {
+            deleteLayerBtn && deleteLayerBtn.classList.add('hidden');
+        }
+    }
+
+    function handleMouseUp() {
+        if(isDragging) {
+            isDragging = false;
+            showGrid = false;
+            drawEditorCanvas();
+        }
+    }
+
+    function handleMouseMove(e) {
+        if (!isDragging || !activeLayer) return;
+        const dx = e.clientX - startDrag.x;
+        const dy = e.clientY - startDrag.y;
+        activeLayer.x += dx;
+        activeLayer.y += dy;
+        startDrag = { x: e.clientX, y: e.clientY };
+        drawEditorCanvas();
+    }
+    
+    function getPinchDistance(touches) {
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function handleTouchStart(e) {
+        e.preventDefault();
+        const rect = editorCanvas.getBoundingClientRect();
+        if (e.touches.length >= 2) {
+            isDragging = false;
+            if (!activeLayer) return;
+            initialPinchDistance = getPinchDistance(e.touches);
+            pinchStartScale = activeLayer.scale;
+            showGrid = true;
+            drawEditorCanvas();
+        } else if (e.touches.length === 1) {
+            const touchX = e.touches[0].clientX - rect.left;
+            const touchY = e.touches[0].clientY - rect.top;
+            
+            activeLayer = [...(imageLayers[currentEditIndex] || [])].reverse().find(layer => hitTest(touchX, touchY, layer)) || null;
+            
+            if (activeLayer) {
+                isDragging = true;
+                startDrag = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                showGrid = true;
+                drawEditorCanvas();
+                deleteLayerBtn && deleteLayerBtn.classList.remove('hidden');
+            } else {
+                deleteLayerBtn && deleteLayerBtn.classList.add('hidden');
+            }
+        }
+    }
+
+    function handleTouchMove(e) {
+        e.preventDefault();
+        if (e.touches.length >= 2 && initialPinchDistance > 0 && activeLayer) {
+            const newPinchDistance = getPinchDistance(e.touches);
+            const scaleFactor = newPinchDistance / initialPinchDistance;
+            const newScale = pinchStartScale * scaleFactor;
+            const rect = editorCanvas.getBoundingClientRect();
+            const t1 = { x: e.touches[0].clientX - rect.left, y: e.touches[0].clientY - rect.top };
+            const t2 = { x: e.touches[1].clientX - rect.left, y: e.touches[1].clientY - rect.top };
+            const zoomCenterX = (t1.x + t2.x) / 2;
+            const zoomCenterY = (t1.y + t2.y) / 2;
+            const pointX = (zoomCenterX - activeLayer.x) / activeLayer.scale;
+            const pointY = (zoomCenterY - activeLayer.y) / activeLayer.scale;
+            activeLayer.scale = newScale;
+            activeLayer.x = zoomCenterX - pointX * activeLayer.scale;
+            activeLayer.y = zoomCenterY - pointY * activeLayer.scale;
+            drawEditorCanvas();
+        } else if (e.touches.length === 1 && isDragging && activeLayer) {
+            const clientX = e.touches[0].clientX;
+            const clientY = e.touches[0].clientY;
+            const dx = clientX - startDrag.x;
+            const dy = clientY - startDrag.y;
+            activeLayer.x += dx;
+            activeLayer.y += dy;
+            startDrag = { x: clientX, y: clientY };
+            drawEditorCanvas();
+        }
+    }
+
+    function handleTouchEnd(e) {
+        e.preventDefault();
+        isDragging = false;
+        initialPinchDistance = 0;
+        if (gridTimeout) clearTimeout(gridTimeout);
+        gridTimeout = setTimeout(() => {
+            showGrid = false;
+            drawEditorCanvas();
+        }, 500);
+    }
+    
+    // --- 共通ヘルパー関数 ---
+    function createImageData(file, mode, index, layers, isInitial) {
+        return new Promise((resolve, reject) => {
+            const process = (img) => {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                
+                if (mode === 'addPadding') {
+                    if (isInitial) {
+                        const size = Math.max(img.width, img.height);
+                        canvas.width = size;
+                        canvas.height = size;
+                        ctx.fillStyle = 'white';
+                        ctx.fillRect(0, 0, size, size);
+                        const scale = Math.min(size / img.width, size / img.height) * 0.862;
+                        const x = (size - img.width * scale) / 2;
+                        const y = (size - img.height * scale) / 2;
+                        if (!imageLayers[index]) {
+                             imageLayers[index] = [{ img, isBackground: true, needsInitialLayout: true }];
+                        }
+                        ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
+                    } else {
+                        if (!layers || layers.length === 0) {
+                            return resolve(null);
+                        }
+                        const baseLayer = layers.find(l => l.isBackground) || layers[0];
+                        const size = Math.max(baseLayer.img.width, baseLayer.img.height);
+                        canvas.width = size;
+                        canvas.height = size;
+                        ctx.fillStyle = 'white';
+                        ctx.fillRect(0, 0, size, size);
+
+                        const editorCanvasSize = editorCanvas.width;
+                        const finalScale = size / editorCanvasSize;
+                        layers.forEach(layer => {
+                            ctx.drawImage(layer.img, layer.x * finalScale, layer.y * finalScale, layer.img.width * layer.scale * finalScale, layer.img.height * layer.scale * finalScale);
+                        });
+                    }
+                } else { // fitHeight, fitWidth
+                    let sx = 0, sy = 0, sWidth = img.width, sHeight = img.height;
+                    if (mode === 'fitHeight') {
+                        canvas.width = img.height; canvas.height = img.height; sWidth = img.height; sx = (img.width - sWidth) / 2;
+                    } else { // fitWidth
+                        canvas.width = img.width; canvas.height = img.width; sHeight = img.width; sy = (img.height - sHeight) / 2;
+                    }
+                    ctx.fillStyle = 'white';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, canvas.width, canvas.height);
+                }
+                resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.9), name: `processed_${index}_${file ? file.name : 'composite.jpg'}` });
+            };
+
+            if (isInitial) {
+                fileToImage(file).then(process).catch(reject);
+            } else {
+                process(null);
+            }
+        });
+    }
+  </script>
+</body>
+</html>
